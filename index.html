@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FreeMoCap Studio — 实时动作捕捉分析</title>
+  <meta name="description" content="Real-time markerless motion capture dashboard with 3D skeleton visualization and biomechanical analysis." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- Header -->
+  <header id="header">
+    <div class="header-left">
+      <div class="logo">
+        <span class="logo-icon">💀</span>
+        <span class="logo-text">FreeMoCap <span class="logo-accent">Studio</span></span>
+        <span class="logo-badge">v1.8</span>
+      </div>
+    </div>
+    <div class="header-center">
+      <div class="mode-tabs" id="modeTabs">
+        <button class="mode-tab active" data-mode="live">
+          <span class="tab-icon">📷</span> 实时追踪
+        </button>
+        <button class="mode-tab" data-mode="replay">
+          <span class="tab-icon">📂</span> 数据回放
+        </button>
+        <button class="mode-tab" data-mode="compare">
+          <span class="tab-icon">🔀</span> 对比分析
+        </button>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="status-indicator" id="statusIndicator">
+        <span class="status-dot"></span>
+        <span class="status-text">就绪</span>
+      </div>
+      <button class="btn btn-sm btn-ghost" id="btnExport" title="导出数据">📥 导出</button>
+      <button class="btn btn-sm btn-ghost" id="btnSettings" title="设置">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div id="app">
+    <!-- Left: Video + 2D Overlay -->
+    <section class="panel panel-video" id="panelVideo">
+      <div class="panel-title-bar">
+        <h3>📷 摄像头 / 视频输入</h3>
+        <div class="panel-controls">
+          <button class="btn btn-xs btn-ghost" id="btnFlipCamera" title="翻转">🔄</button>
+          <select class="select-xs" id="selectCamera"><option>默认摄像头</option></select>
+        </div>
+      </div>
+      <div class="video-container" id="videoContainer">
+        <video id="videoInput" autoplay playsinline muted></video>
+        <canvas id="canvas2D"></canvas>
+        <div class="video-overlay" id="videoOverlay">
+          <div class="overlay-content">
+            <div class="pulse-ring"></div>
+            <p>点击下方按钮开始追踪</p>
+          </div>
+        </div>
+        <!-- Tracking stats -->
+        <div class="tracking-stats" id="trackingStats">
+          <span>👤 <span id="statConfidence">--</span>%</span>
+          <span>⏱️ <span id="statLatency">--</span>ms</span>
+          <span>🎯 <span id="statPoints">33</span>点</span>
+        </div>
+      </div>
+      <div class="video-actions">
+        <button class="btn btn-md btn-primary btn-glow" id="btnStartTracking">
+          <span class="btn-icon">▶</span> 开始追踪
+        </button>
+        <button class="btn btn-md btn-danger" id="btnRecord" disabled>
+          <span class="btn-icon">⏺</span> 录制
+        </button>
+        <button class="btn btn-md btn-ghost" id="btnStop" disabled>
+          <span class="btn-icon">⏹</span> 停止
+        </button>
+        <button class="btn btn-md btn-ghost" id="btnLoadVideo" title="加载视频文件">
+          <span class="btn-icon">📂</span> 加载视频
+        </button>
+      </div>
+      <!-- Tracking options -->
+      <div class="tracking-options">
+        <label class="chip-toggle active" data-track="pose"><input type="checkbox" checked> 全身 33点</label>
+        <label class="chip-toggle" data-track="hands"><input type="checkbox"> 手部 42点</label>
+        <label class="chip-toggle" data-track="face"><input type="checkbox"> 面部 468点</label>
+      </div>
+    </section>
+
+    <!-- Center: 3D Skeleton -->
+    <section class="panel panel-3d" id="panel3D">
+      <div class="panel-title-bar">
+        <h3>💀 3D 骨骼视图</h3>
+        <div class="panel-controls">
+          <button class="btn btn-xs btn-ghost view-btn active" data-view="perspective" title="透视">🎥</button>
+          <button class="btn btn-xs btn-ghost view-btn" data-view="front" title="正面">F</button>
+          <button class="btn btn-xs btn-ghost view-btn" data-view="side" title="侧面">S</button>
+          <button class="btn btn-xs btn-ghost view-btn" data-view="top" title="俯视">T</button>
+          <span class="separator"></span>
+          <button class="btn btn-xs btn-ghost" id="btnToggleTrail" title="运动轨迹">🌈</button>
+          <button class="btn btn-xs btn-ghost" id="btnToggleGrid" title="网格">▦</button>
+          <button class="btn btn-xs btn-ghost" id="btnResetView" title="重置视角">🏠</button>
+        </div>
+      </div>
+      <canvas id="canvas3D"></canvas>
+      <!-- Joint info on hover -->
+      <div class="joint-tooltip" id="jointTooltip" style="display:none;">
+        <span class="joint-name" id="jointName"></span>
+        <div class="joint-coords">
+          <span>X: <b id="jointX">0</b></span>
+          <span>Y: <b id="jointY">0</b></span>
+          <span>Z: <b id="jointZ">0</b></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Analysis Dashboard -->
+    <section class="panel panel-analysis" id="panelAnalysis">
+      <div class="panel-title-bar">
+        <h3>📊 运动分析</h3>
+        <div class="panel-controls">
+          <select class="select-xs" id="selectJoint">
+            <option value="leftKnee">左膝</option>
+            <option value="rightKnee">右膝</option>
+            <option value="leftElbow">左肘</option>
+            <option value="rightElbow">右肘</option>
+            <option value="leftShoulder">左肩</option>
+            <option value="rightShoulder">右肩</option>
+            <option value="leftHip">左髋</option>
+            <option value="rightHip">右髋</option>
+          </select>
+        </div>
+      </div>
+      <div class="analysis-cards">
+        <!-- Real-time metrics -->
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-label">关节角度</span>
+            <span class="metric-unit">deg</span>
+          </div>
+          <div class="metric-value" id="metricAngle">--°</div>
+          <canvas id="chartAngle" height="100"></canvas>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-label">角速度</span>
+            <span class="metric-unit">deg/s</span>
+          </div>
+          <div class="metric-value" id="metricVelocity">--</div>
+          <canvas id="chartVelocity" height="100"></canvas>
+        </div>
+
+        <div class="metric-card">
+          <div class="metric-header">
+            <span class="metric-label">位移</span>
+            <span class="metric-unit">m</span>
+          </div>
+          <div class="metric-value" id="metricDisplacement">--</div>
+          <canvas id="chartDisplacement" height="100"></canvas>
+        </div>
+
+        <div class="metric-card metric-card-wide">
+          <div class="metric-header">
+            <span class="metric-label">运动轨迹 X/Y/Z</span>
+            <span class="metric-unit">归一化</span>
+          </div>
+          <canvas id="chartTrajectory" height="120"></canvas>
+        </div>
+
+        <!-- Body summary -->
+        <div class="body-summary" id="bodySummary">
+          <div class="body-stat">
+            <span class="body-stat-label">质心高度</span>
+            <span class="body-stat-value" id="statCOM">--</span>
+          </div>
+          <div class="body-stat">
+            <span class="body-stat-label">肩膀宽度</span>
+            <span class="body-stat-value" id="statShoulderW">--</span>
+          </div>
+          <div class="body-stat">
+            <span class="body-stat-label">步幅</span>
+            <span class="body-stat-value" id="statStride">--</span>
+          </div>
+          <div class="body-stat">
+            <span class="body-stat-label">帧率</span>
+            <span class="body-stat-value" id="statFps">--</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Bottom Timeline (for replay mode) -->
+  <footer id="timeline" class="hidden">
+    <div class="tl-controls">
+      <button class="tl-btn" id="tlSkipStart">⏮</button>
+      <button class="tl-btn tl-btn-play" id="tlPlay">▶</button>
+      <button class="tl-btn" id="tlSkipEnd">⏭</button>
+      <span class="tl-speed" id="tlSpeed">1×</span>
+    </div>
+    <div class="tl-track-wrap">
+      <div class="tl-track" id="tlTrack">
+        <div class="tl-progress" id="tlProgress"></div>
+        <div class="tl-scrubber" id="tlScrubber"></div>
+      </div>
+    </div>
+    <div class="tl-info">
+      <span id="tlFrame">0</span> / <span id="tlTotal">0</span>
+      <span class="tl-time" id="tlTime">0:00</span>
+    </div>
+  </footer>
+
+  <!-- Export Modal -->
+  <div class="modal-overlay" id="exportModal" style="display:none">
+    <div class="modal glass-card">
+      <div class="modal-header"><h3>📥 导出数据</h3><button class="btn btn-xs btn-ghost" id="btnCloseExport">✕</button></div>
+      <div class="modal-body">
+        <button class="btn btn-md btn-primary export-btn" data-format="csv">📊 CSV (科研分析)</button>
+        <button class="btn btn-md btn-ghost export-btn" data-format="json">🔧 JSON (完整数据)</button>
+        <button class="btn btn-md btn-ghost export-btn" data-format="screenshot">📸 截图 (PNG)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-overlay" id="settingsModal" style="display:none">
+    <div class="modal glass-card">
+      <div class="modal-header"><h3>⚙️ 设置</h3><button class="btn btn-xs btn-ghost" id="btnCloseSettings">✕</button></div>
+      <div class="modal-body">
+        <div class="setting-row"><label>模型复杂度</label>
+          <select class="select-sm" id="settingComplexity"><option value="0">Lite</option><option value="1" selected>Full</option><option value="2">Heavy</option></select>
+        </div>
+        <div class="setting-row"><label>平滑滤波</label>
+          <input type="range" class="slider" id="settingSmooth" min="0" max="100" value="50">
+          <span class="slider-val" id="smoothVal">0.5</span>
+        </div>
+        <div class="setting-row"><label>最小检测置信度</label>
+          <input type="range" class="slider" id="settingConfidence" min="10" max="100" value="50">
+          <span class="slider-val" id="confVal">0.5</span>
+        </div>
+        <div class="setting-row"><label>显示关节标签</label>
+          <input type="checkbox" id="settingLabels"></div>
+        <div class="setting-row"><label>运动轨迹长度</label>
+          <input type="number" class="input-sm" id="settingTrailLen" value="30" min="5" max="200">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
